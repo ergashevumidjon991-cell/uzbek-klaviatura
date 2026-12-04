@@ -9,6 +9,13 @@ final class KeyPopup: UIView {
     private var cells: [CGRect] = []
     private(set) var options: [String] = []
     private(set) var selected = 0
+    private var ink: UIColor = .black
+
+    static func rounded(_ size: CGFloat) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: .medium)
+        if let d = base.fontDescriptor.withDesign(.rounded) { return UIFont(descriptor: d, size: size) }
+        return base
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -19,7 +26,7 @@ final class KeyPopup: UIView {
         shape.shadowOffset = CGSize(width: 0, height: 1)
         layer.addSublayer(shape)
         highlight.layer.cornerRadius = 6
-        highlight.backgroundColor = .systemBlue
+        highlight.backgroundColor = Theme.orangeTop
         addSubview(highlight)
         isHidden = true
     }
@@ -27,7 +34,8 @@ final class KeyPopup: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     /// key — tugmaning körinadigan qismi (popup koordinatalarida).
-    func show(options: [String], key k: CGRect, dark: Bool, selected sel: Int = 0) {
+    func show(options: [String], key k: CGRect, fill: UIColor, ink: UIColor, selected sel: Int = 0) {
+        self.ink = ink
         self.options = options
         labels.forEach { $0.removeFromSuperview() }
         labels = []
@@ -65,7 +73,7 @@ final class KeyPopup: UIView {
         CATransaction.setDisableActions(true)
         shape.path = p.cgPath
         shape.shadowPath = p.cgPath
-        shape.fillColor = (dark ? UIColor(white: 0.42, alpha: 1) : .white).cgColor
+        shape.fillColor = fill.cgColor
         CATransaction.commit()
 
         // Asosiy harf tugmaga eng yaqin katakda tursin
@@ -77,8 +85,8 @@ final class KeyPopup: UIView {
             let l = UILabel(frame: cell)
             l.text = o
             l.textAlignment = .center
-            l.font = .systemFont(ofSize: multi ? 24 : 32, weight: .regular)
-            l.textColor = dark ? .white : .black
+            l.font = KeyPopup.rounded(multi ? 24 : 34)
+            l.textColor = ink
             addSubview(l)
             labels.append(l)
         }
@@ -101,7 +109,7 @@ final class KeyPopup: UIView {
         guard options.count > 1 else { return }
         highlight.frame = cells[index]
         for (i, l) in labels.enumerated() {
-            l.textColor = i == index ? .white : (traitCollection.userInterfaceStyle == .dark ? .white : .black)
+            l.textColor = i == index ? .white : ink
         }
     }
 

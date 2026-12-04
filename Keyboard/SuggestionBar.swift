@@ -49,8 +49,7 @@ final class SuggestionBar: UIView {
     }
 
     @objc private func down(_ b: UIButton) {
-        let dark = traitCollection.userInterfaceStyle == .dark
-        b.backgroundColor = dark ? UIColor(white: 1, alpha: 0.18) : UIColor(white: 1, alpha: 0.7)
+        b.backgroundColor = UIColor(white: 1, alpha: 0.16)
     }
 
     @objc private func up(_ b: UIButton) {
@@ -63,9 +62,8 @@ final class SuggestionBar: UIView {
     }
 
     private func applyColors() {
-        let dark = traitCollection.userInterfaceStyle == .dark
-        buttons.forEach { $0.setTitleColor(dark ? .white : .black, for: .normal) }
-        dividers.forEach { $0.backgroundColor = dark ? UIColor(white: 1, alpha: 0.2) : UIColor(white: 0, alpha: 0.18) }
+        buttons.forEach { $0.setTitleColor(Theme.barText, for: .normal) }
+        dividers.forEach { $0.backgroundColor = UIColor(white: 1, alpha: 0.22) }
     }
 
     override func layoutSubviews() {

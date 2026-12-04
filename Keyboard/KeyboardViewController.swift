@@ -46,7 +46,7 @@ final class KeyboardViewController: UIInputViewController {
         switch layer {
         case .letters:
             return [
-                ["q", "e", "r", "t", "y", "u", "i", "o", "p"].map { c($0) } + [c("ö")],
+                zip(["q", "e", "r", "t", "y", "u", "i", "o", "p", "ö"], ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]).map { c($0, $1) },
                 ["a", "s", "d", "f", "g", "h", "j", "k", "l"].map { c($0) } + [c("ğ")],
                 [KeyButton(kind: .shift)]
                     + [c("z"), c("x"), c("ç", "c"), c("v", "w"), c("b"), c("n"), c("m"), c("ş")]
@@ -90,8 +90,9 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Hayot sikli
 
     override func loadView() {
-        let v = ClickInputView(frame: .zero, inputViewStyle: .keyboard)
+        let v = ClickInputView(frame: .zero, inputViewStyle: .default)
         v.allowsSelfSizing = true
+        v.backgroundColor = Theme.body
         view = v
     }
 
@@ -152,6 +153,40 @@ final class KeyboardViewController: UIInputViewController {
         view.setNeedsLayout()
     }
 
+    /// Videodagi kabi: eski tugmalar çapdan öngga tölqin bölib aylanadi, örniga yangilari çiqadi.
+    private func switchLayer(_ new: Layer) {
+        guard new != layer else { return }
+        let old = rows.flatMap { $0 }
+        layer = new
+        rows = buildRows()
+        let fresh = rows.flatMap { $0 }
+        for key in fresh { view.addSubview(key); wire(key) }
+        view.bringSubviewToFront(popup)
+        refreshLabels()
+        layoutKeys()
+
+        var persp = CATransform3DIdentity
+        persp.m34 = -1 / 400
+        let half = CGFloat.pi / 2
+        let w = max(view.bounds.width, 1)
+        let flip = 0.11
+        for key in old {
+            let d = Double(key.center.x / w) * 0.22
+            key.isUserInteractionEnabled = false
+            UIView.animate(withDuration: flip, delay: d, options: .curveEaseIn, animations: {
+                key.layer.transform = CATransform3DRotate(persp, half, 0, 1, 0)
+            }, completion: { _ in key.removeFromSuperview() })
+        }
+        for key in fresh {
+            let d = Double(key.center.x / w) * 0.22 + flip
+            key.layer.transform = CATransform3DRotate(persp, -half, 0, 1, 0)
+            UIView.animate(withDuration: 0.32, delay: d, usingSpringWithDamping: 0.7, initialSpringVelocity: 0.5,
+                           options: [.allowUserInteraction], animations: {
+                key.layer.transform = CATransform3DIdentity
+            })
+        }
+    }
+
     private func layoutKeys() {
         let w = view.bounds.width
         bar.frame = CGRect(x: 0, y: 0, width: w, height: barHeight)
@@ -166,7 +201,10 @@ final class KeyboardViewController: UIInputViewController {
             let y = barHeight + 2 + CGFloat(r) * rowH
             for key in row {
                 let kw = key.widthUnits * unit
-                key.frame = CGRect(x: x, y: y, width: kw, height: rowH)
+                // frame emas, bounds+center: aylaniş animatsiyasi paytida ham xavfsiz
+                key.bounds = CGRect(x: 0, y: 0, width: kw, height: rowH)
+                key.center = CGPoint(x: x + kw / 2, y: y + rowH / 2)
+                if case .char = key.kind { key.accent = Theme.rainbow((x + kw / 2) / max(w, 1)) }
                 x += kw
             }
         }
@@ -190,8 +228,6 @@ final class KeyboardViewController: UIInputViewController {
             key.configure(shifted: isShift, capsLock: capsLock, returnTitle: returnTitle)
         }
     }
-
-    private var isDark: Bool { view.traitCollection.userInterfaceStyle == .dark }
 
     // MARK: - Tebraniş va ovoz (Apple klaviaturasidagidek)
 
@@ -242,8 +278,12 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func keyDown(_ key: KeyButton) {
         feedback(for: key.kind)
+        switch key.kind {
+        case .toLetters, .toNumbers, .toSymbols, .convert, .returnKey, .globe: key.ripple()
+        default: break
+        }
         if let t = popupText(for: key) {
-            popup.show(options: [t], key: key.convert(key.visibleRect, to: popup), dark: isDark)
+            popup.show(options: [t], key: key.convert(key.visibleRect, to: popup), fill: Theme.creamTop, ink: key.inkColor)
         }
         if key.kind == .delete {
             deleteBackwardOnce()
@@ -298,7 +338,7 @@ final class KeyboardViewController: UIInputViewController {
         case .began:
             longPressActive = true
             let opts = [main, alt].map { upper ? $0.uppercased() : $0 }
-            popup.show(options: opts, key: key.convert(key.visibleRect, to: popup), dark: isDark, selected: 1)
+            popup.show(options: opts, key: key.convert(key.visibleRect, to: popup), fill: Theme.creamTop, ink: key.inkColor, selected: 1)
             if hasFullAccess { selectionHaptic.selectionChanged() }
         case .changed:
             let before = popup.selected
@@ -369,11 +409,11 @@ final class KeyboardViewController: UIInputViewController {
         case .delete:
             stopDelete()
         case .toLetters:
-            layer = .letters; rebuild()
+            switchLayer(.letters)
         case .toNumbers:
-            layer = .numbers; rebuild()
+            switchLayer(.numbers)
         case .toSymbols:
-            layer = .symbols; rebuild()
+            switchLayer(.symbols)
         case .globe:
             break // handleInputModeList hal qiladi
         case .space:
@@ -389,7 +429,7 @@ final class KeyboardViewController: UIInputViewController {
                 textDocumentProxy.insertText(" ")
                 lastSpaceTap = now
             }
-            if layer != .letters { layer = .letters; rebuild() }
+            if layer != .letters { switchLayer(.letters) }
             afterInsert()
         case .returnKey:
             learnCurrentWord()
@@ -404,7 +444,7 @@ final class KeyboardViewController: UIInputViewController {
         let upper = layer == .letters && (shifted || capsLock)
         textDocumentProxy.insertText(upper ? s.uppercased() : s)
         if shifted && !capsLock { shifted = false }
-        if s == "'" && layer != .letters { layer = .letters; rebuild() }
+        if s == "'" && layer != .letters { switchLayer(.letters) }
         afterInsert()
     }
 
