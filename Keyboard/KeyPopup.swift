@@ -12,9 +12,7 @@ final class KeyPopup: UIView {
     private var ink: UIColor = .black
 
     static func rounded(_ size: CGFloat) -> UIFont {
-        let base = UIFont.systemFont(ofSize: size, weight: .medium)
-        if let d = base.fontDescriptor.withDesign(.rounded) { return UIFont(descriptor: d, size: size) }
-        return base
+        UIFont.systemFont(ofSize: size, weight: .regular)
     }
 
     override init(frame: CGRect) {
@@ -26,7 +24,7 @@ final class KeyPopup: UIView {
         shape.shadowOffset = CGSize(width: 0, height: 1)
         layer.addSublayer(shape)
         highlight.layer.cornerRadius = 6
-        highlight.backgroundColor = Theme.orangeTop
+        highlight.backgroundColor = Theme.accentBlue
         addSubview(highlight)
         isHidden = true
     }
@@ -73,7 +71,7 @@ final class KeyPopup: UIView {
         CATransaction.setDisableActions(true)
         shape.path = p.cgPath
         shape.shadowPath = p.cgPath
-        shape.fillColor = fill.cgColor
+        shape.fillColor = fill.resolvedColor(with: traitCollection).cgColor
         CATransaction.commit()
 
         // Asosiy harf tugmaga eng yaqin katakda tursin

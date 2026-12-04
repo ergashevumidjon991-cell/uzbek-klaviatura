@@ -11,55 +11,37 @@ enum KeyKind: Equatable {
     case convert
 }
 
-/// Retro mexanik klaviatura palitrasi (design/IMG_6898.JPG asosida).
+/// Apple klaviaturasi ranglari (yorug' va qorong'i rejim).
 enum Theme {
-    static let body = UIColor(red: 0.34, green: 0.34, blue: 0.34, alpha: 1)
-
-    static let creamTop = UIColor(red: 0.94, green: 0.91, blue: 0.84, alpha: 1)
-    static let creamSide = UIColor(red: 0.82, green: 0.78, blue: 0.69, alpha: 1)
-    static let creamPressed = UIColor(red: 0.87, green: 0.83, blue: 0.75, alpha: 1)
-
-    static let orangeTop = UIColor(red: 0.91, green: 0.52, blue: 0.25, alpha: 1)
-    static let orangeSide = UIColor(red: 0.78, green: 0.40, blue: 0.16, alpha: 1)
-    static let orangePressed = UIColor(red: 0.84, green: 0.45, blue: 0.20, alpha: 1)
-
-    static let grayTop = UIColor(red: 0.47, green: 0.47, blue: 0.47, alpha: 1)
-    static let graySide = UIColor(red: 0.38, green: 0.38, blue: 0.38, alpha: 1)
-    static let grayPressed = UIColor(red: 0.42, green: 0.42, blue: 0.42, alpha: 1)
-
-    static let darkInk = UIColor(red: 0.20, green: 0.18, blue: 0.17, alpha: 1)
-    static let hintInk = UIColor(red: 0.30, green: 0.28, blue: 0.26, alpha: 0.75)
-    static let barText = UIColor(red: 0.94, green: 0.91, blue: 0.84, alpha: 1)
-
-    /// Çapdan öngga kamalak: to'q sariq → yaşil → kök → binafşa.
-    static func rainbow(_ t: CGFloat) -> UIColor {
-        let x = min(max(t, 0), 1)
-        return UIColor(hue: 0.07 + x * 0.78, saturation: 0.66, brightness: 0.70, alpha: 1)
-    }
+    static let letter = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.42, alpha: 1) : .white }
+    static let function = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.28, alpha: 1)
+        : UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 1) }
+    static let ink = UIColor { $0.userInterfaceStyle == .dark ? .white : .black }
+    static let shadow = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.55)
+        : UIColor(red: 0.53, green: 0.54, blue: 0.56, alpha: 1) }
+    static let accentBlue = UIColor.systemBlue
 }
 
 final class KeyButton: UIControl {
-    enum Style { case cream, orange, gray }
+    enum Style { case letter, function }
 
     let kind: KeyKind
     var widthUnits: CGFloat
-    /// Harf rangi (kamalak), joylaşuvga qarab beriladi.
-    var accent: UIColor = Theme.darkInk { didSet { applyColors() } }
+    /// Eski dizayndan qolgan (endi işlatilmaydi).
+    var accent: UIColor = Theme.ink
     /// Yuqori öng burçakdagi kiçik belgi (masalan raqam).
     var cornerHint: String?
 
-    private let side = UIView()     // tugmaning pastki/yon qismi (3D çuqurlik)
-    private let top = UIView()      // tugmaning ustki yuzasi
+    private let side = UIView()     // tugma ostidagi ingiçka soya (Apple uslubida)
+    private let top = UIView()      // tugmaning yuzasi
     private let label = UILabel()
     private let hint = UILabel()
     private let icon = UIImageView()
 
     var style: Style {
         switch kind {
-        case .shift, .delete, .space: return .orange
-        case .toLetters, .toNumbers, .toSymbols, .globe, .returnKey: return .gray
-        case let .char(s, _) where s == "'" || s == ",": return .gray
-        default: return .cream
+        case .char, .space: return .letter
+        default: return .function
         }
     }
 
@@ -69,16 +51,11 @@ final class KeyButton: UIControl {
         super.init(frame: .zero)
 
         side.isUserInteractionEnabled = false
-        side.layer.cornerRadius = 9
-        side.layer.shadowColor = UIColor.black.cgColor
-        side.layer.shadowOpacity = 0.35
-        side.layer.shadowRadius = 2
-        side.layer.shadowOffset = CGSize(width: 0, height: 2)
+        side.layer.cornerRadius = 5
         addSubview(side)
 
         top.isUserInteractionEnabled = false
-        top.layer.cornerRadius = 7
-        top.layer.borderWidth = 1
+        top.layer.cornerRadius = 5
         addSubview(top)
 
         label.textAlignment = .center
@@ -103,20 +80,18 @@ final class KeyButton: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 
     private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
-        let base = UIFont.systemFont(ofSize: size, weight: weight)
-        if let d = base.fontDescriptor.withDesign(.rounded) { return UIFont(descriptor: d, size: size) }
-        return base
+        UIFont.systemFont(ofSize: size, weight: weight == .medium ? .regular : weight)
     }
 
     func configure(shifted: Bool, capsLock: Bool, returnTitle: String) {
         label.text = nil
         icon.image = nil
         hint.text = nil
-        let symCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        let symCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
         switch kind {
         case let .char(s, alt):
             label.text = shifted ? s.uppercased() : s
-            label.font = Self.rounded(s.count > 1 ? 18 : 25, .medium)
+            label.font = Self.rounded(s.count > 1 ? 18 : 23)
             if let h = cornerHint ?? alt { hint.text = shifted ? h.uppercased() : h }
             accessibilityLabel = label.text
         case .shift:
@@ -129,22 +104,19 @@ final class KeyButton: UIControl {
         case .toLetters:
             label.text = "ABC"; label.font = Self.rounded(16, .medium)
         case .toNumbers:
-            label.text = "?123"; label.font = Self.rounded(16, .medium)
+            label.text = "123"; label.font = Self.rounded(16, .medium)
         case .toSymbols:
             label.text = "#+="; label.font = Self.rounded(16, .medium)
         case .globe:
             icon.image = UIImage(systemName: "globe", withConfiguration: symCfg)
             accessibilityLabel = "Keyingi klaviatura"
         case .space:
+            label.text = "böşliq"; label.font = Self.rounded(16)
             accessibilityLabel = "Böşliq"
         case .returnKey:
-            if returnTitle == "⏎" {
-                icon.image = UIImage(systemName: "return", withConfiguration: symCfg)
-            } else {
-                label.text = returnTitle; label.font = Self.rounded(15, .medium)
-            }
+            label.text = returnTitle; label.font = Self.rounded(16)
         case .convert:
-            label.text = "Ö⇄"; label.font = Self.rounded(18, .semibold)
+            label.text = "Ö⇄"; label.font = Self.rounded(17, .medium)
             accessibilityLabel = "Yangi alifboga ögiriş"
         }
         applyColors()
@@ -157,7 +129,7 @@ final class KeyButton: UIControl {
             // Mexanik tugmadek pastga botadi va prujinadek qaytadi
             if isHighlighted {
                 UIView.animate(withDuration: 0.05, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                    self.top.transform = CGAffineTransform(translationX: 0, y: 2.5)
+                    self.top.transform = CGAffineTransform(translationX: 0, y: 1).scaledBy(x: 0.97, y: 0.97)
                 }
             } else {
                 UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.45, initialSpringVelocity: 4,
@@ -169,29 +141,25 @@ final class KeyButton: UIControl {
     }
 
     private func applyColors() {
-        let topC: UIColor, sideC: UIColor, pressedC: UIColor, ink: UIColor
-        switch style {
-        case .cream:
-            topC = Theme.creamTop; sideC = Theme.creamSide; pressedC = Theme.creamPressed
-            if case .char = kind { ink = accent } else { ink = Theme.darkInk }
-        case .orange:
-            topC = Theme.orangeTop; sideC = Theme.orangeSide; pressedC = Theme.orangePressed; ink = Theme.darkInk
-        case .gray:
-            topC = Theme.grayTop; sideC = Theme.graySide; pressedC = Theme.grayPressed; ink = Theme.darkInk
-        }
-        top.backgroundColor = isHighlighted ? pressedC : topC
-        top.layer.borderColor = UIColor.white.withAlphaComponent(style == .gray ? 0.12 : 0.35).cgColor
-        side.backgroundColor = sideC
-        label.textColor = ink
-        icon.tintColor = ink
-        hint.textColor = Theme.hintInk
+        let normal = style == .letter ? Theme.letter : Theme.function
+        let pressed = style == .letter ? Theme.function : Theme.letter
+        top.backgroundColor = isHighlighted ? pressed : normal
+        side.backgroundColor = Theme.shadow
+        label.textColor = Theme.ink
+        icon.tintColor = Theme.ink
+        hint.textColor = Theme.ink.withAlphaComponent(0.45)
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        applyColors()
     }
 
     /// Tugmaning körinadigan qismi, öz koordinatalarida.
     var visibleRect: CGRect { side.frame }
 
     /// Tugmaning harf rangi (pufakça uçun).
-    var inkColor: UIColor { style == .cream ? accent : Theme.darkInk }
+    var inkColor: UIColor { Theme.ink }
 
     /// Kursor surilayotganda (böşliq bosib turilganda) harflar yaşiriladi.
     func setDimmed(_ dimmed: Bool) {
@@ -208,7 +176,7 @@ final class KeyButton: UIControl {
         let v = UIView(frame: CGRect(x: 0, y: 0, width: d, height: d))
         v.center = CGPoint(x: top.bounds.midX, y: top.bounds.midY)
         v.layer.cornerRadius = d / 2
-        v.backgroundColor = UIColor.white.withAlphaComponent(0.35)
+        v.backgroundColor = Theme.ink.withAlphaComponent(0.12)
         v.isUserInteractionEnabled = false
         v.transform = CGAffineTransform(scaleX: 0.1, y: 0.1)
         top.clipsToBounds = true
@@ -221,10 +189,10 @@ final class KeyButton: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let cap = bounds.insetBy(dx: 2.5, dy: 3)
+        let cap = bounds.insetBy(dx: 3, dy: 5)
         side.frame = cap
-        // Ustki yuza biroz kiçik va tepada — pastda 3D "yon" körinib turadi
-        let t = CGRect(x: cap.minX + 3, y: cap.minY + 2, width: cap.width - 6, height: cap.height - 8)
+        // Apple: tugma ostida 1pt soya
+        let t = CGRect(x: cap.minX, y: cap.minY, width: cap.width, height: cap.height - 1)
         let tr = top.transform
         top.transform = .identity
         top.frame = t

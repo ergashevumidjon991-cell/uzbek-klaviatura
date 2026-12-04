@@ -24,8 +24,6 @@ final class KeyboardViewController: UIInputViewController {
     private var heightConstraint: NSLayoutConstraint?
 
     private let bar = SuggestionBar()
-    private let body = UIView()
-    private let inset: CGFloat = 4
     private let popup = KeyPopup()
     private let lexicon = Lexicon()
     private var longPressActive = false
@@ -92,9 +90,9 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Hayot sikli
 
     override func loadView() {
-        let v = ClickInputView(frame: .zero, inputViewStyle: .default)
+        let v = ClickInputView(frame: .zero, inputViewStyle: .keyboard)
         v.allowsSelfSizing = true
-        // iOS 26 Liquid Glass: fonni tizimga qoldiramiz, özimiz yumaloq korpus çizamiz
+        // iOS 26 Liquid Glass: fon tizimniki (Apple tavsiyasi)
         v.backgroundColor = .clear
         view = v
     }
@@ -104,12 +102,6 @@ final class KeyboardViewController: UIInputViewController {
         heightConstraint = view.heightAnchor.constraint(equalToConstant: barHeight + keyHeight * 4 + 8)
         heightConstraint?.priority = UILayoutPriority(999)
         heightConstraint?.isActive = true
-
-        body.backgroundColor = Theme.body
-        body.layer.cornerRadius = 22
-        body.layer.cornerCurve = .continuous
-        body.isUserInteractionEnabled = false
-        view.insertSubview(body, at: 0)
 
         bar.onTap = { [weak self] w in self?.applySuggestion(w) }
         view.addSubview(bar)
@@ -197,25 +189,22 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func layoutKeys() {
-        // Tepada iOS 26 özi ~17pt joy qoldiradi — biz qöşimça joy qoldirmaymiz
-        body.frame = CGRect(x: inset, y: 0, width: view.bounds.width - inset * 2, height: view.bounds.height - inset)
-        let w = view.bounds.width - inset * 2
-        bar.frame = CGRect(x: inset, y: 0, width: w, height: barHeight - 2)
+        let w = view.bounds.width
+        bar.frame = CGRect(x: 0, y: 0, width: w, height: barHeight)
         popup.frame = view.bounds
-        let unit = (w - 6) / 10
+        let unit = w / 10
         // iPhone bergan haqiqiy balandlikka sig'diramiz (pastki qator kesilmasin)
-        let available = view.bounds.height - barHeight - inset - 4
+        let available = view.bounds.height - barHeight - 4
         let rowH = available > 100 ? min(keyHeight, available / CGFloat(max(rows.count, 1))) : keyHeight
         for (r, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + $1.widthUnits }
-            var x = inset + 3 + (10 - total) * unit / 2
-            let y = barHeight + CGFloat(r) * rowH
+            var x = (10 - total) * unit / 2
+            let y = barHeight + 2 + CGFloat(r) * rowH
             for key in row {
                 let kw = key.widthUnits * unit
                 // frame emas, bounds+center: aylaniş animatsiyasi paytida ham xavfsiz
                 key.bounds = CGRect(x: 0, y: 0, width: kw, height: rowH)
                 key.center = CGPoint(x: x + kw / 2, y: y + rowH / 2)
-                if case .char = key.kind { key.accent = Theme.rainbow((x + kw / 2) / max(w, 1)) }
                 x += kw
             }
         }
@@ -294,7 +283,7 @@ final class KeyboardViewController: UIInputViewController {
         default: break
         }
         if let t = popupText(for: key) {
-            popup.show(options: [t], key: key.convert(key.visibleRect, to: popup), fill: Theme.creamTop, ink: key.inkColor)
+            popup.show(options: [t], key: key.convert(key.visibleRect, to: popup), fill: Theme.letter, ink: key.inkColor)
         }
         if key.kind == .delete {
             deleteBackwardOnce()
@@ -349,7 +338,7 @@ final class KeyboardViewController: UIInputViewController {
         case .began:
             longPressActive = true
             let opts = [main, alt].map { upper ? $0.uppercased() : $0 }
-            popup.show(options: opts, key: key.convert(key.visibleRect, to: popup), fill: Theme.creamTop, ink: key.inkColor, selected: 1)
+            popup.show(options: opts, key: key.convert(key.visibleRect, to: popup), fill: Theme.letter, ink: key.inkColor, selected: 1)
             if hasFullAccess { selectionHaptic.selectionChanged() }
         case .changed:
             let before = popup.selected

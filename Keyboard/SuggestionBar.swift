@@ -49,7 +49,7 @@ final class SuggestionBar: UIView {
     }
 
     @objc private func down(_ b: UIButton) {
-        b.backgroundColor = UIColor(white: 1, alpha: 0.16)
+        b.backgroundColor = Theme.letter.withAlphaComponent(0.7)
     }
 
     @objc private func up(_ b: UIButton) {
@@ -62,8 +62,8 @@ final class SuggestionBar: UIView {
     }
 
     private func applyColors() {
-        buttons.forEach { $0.setTitleColor(Theme.barText, for: .normal) }
-        dividers.forEach { $0.backgroundColor = UIColor(white: 1, alpha: 0.22) }
+        buttons.forEach { $0.setTitleColor(Theme.ink, for: .normal) }
+        dividers.forEach { $0.backgroundColor = Theme.ink.withAlphaComponent(0.2) }
     }
 
     override func layoutSubviews() {
