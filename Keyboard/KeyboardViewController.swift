@@ -24,6 +24,8 @@ final class KeyboardViewController: UIInputViewController {
     private var heightConstraint: NSLayoutConstraint?
 
     private let bar = SuggestionBar()
+    private let body = UIView()
+    private let inset: CGFloat = 4
     private let popup = KeyPopup()
     private let lexicon = Lexicon()
     private var longPressActive = false
@@ -92,7 +94,8 @@ final class KeyboardViewController: UIInputViewController {
     override func loadView() {
         let v = ClickInputView(frame: .zero, inputViewStyle: .default)
         v.allowsSelfSizing = true
-        v.backgroundColor = Theme.body
+        // iOS 26 Liquid Glass: fonni tizimga qoldiramiz, özimiz yumaloq korpus çizamiz
+        v.backgroundColor = .clear
         view = v
     }
 
@@ -101,6 +104,12 @@ final class KeyboardViewController: UIInputViewController {
         heightConstraint = view.heightAnchor.constraint(equalToConstant: barHeight + keyHeight * 4 + 8)
         heightConstraint?.priority = UILayoutPriority(999)
         heightConstraint?.isActive = true
+
+        body.backgroundColor = Theme.body
+        body.layer.cornerRadius = 22
+        body.layer.cornerCurve = .continuous
+        body.isUserInteractionEnabled = false
+        view.insertSubview(body, at: 0)
 
         bar.onTap = { [weak self] w in self?.applySuggestion(w) }
         view.addSubview(bar)
@@ -188,16 +197,17 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func layoutKeys() {
-        let w = view.bounds.width
-        bar.frame = CGRect(x: 0, y: 0, width: w, height: barHeight)
+        body.frame = view.bounds.insetBy(dx: inset, dy: inset)
+        let w = view.bounds.width - inset * 2
+        bar.frame = CGRect(x: inset, y: inset, width: w, height: barHeight - inset)
         popup.frame = view.bounds
-        let unit = w / 10
+        let unit = (w - 6) / 10
         // iPhone bergan haqiqiy balandlikka sig'diramiz (pastki qator kesilmasin)
-        let available = view.bounds.height - barHeight - 4
+        let available = view.bounds.height - barHeight - inset * 2 - 2
         let rowH = available > 100 ? min(keyHeight, available / CGFloat(max(rows.count, 1))) : keyHeight
         for (r, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + $1.widthUnits }
-            var x = (10 - total) * unit / 2
+            var x = inset + 3 + (10 - total) * unit / 2
             let y = barHeight + 2 + CGFloat(r) * rowH
             for key in row {
                 let kw = key.widthUnits * unit
