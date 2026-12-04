@@ -127,6 +127,18 @@ final class KeyButton: UIControl {
         bg.layer.shadowColor = UIColor.black.cgColor
     }
 
+    /// Tugmaning körinadigan (fonli) qismi, öz koordinatalarida.
+    var visibleRect: CGRect { bg.frame }
+
+    /// Kursor surilayotganda (böşliq bosib turilganda) harflar yaşiriladi.
+    func setDimmed(_ dimmed: Bool) {
+        UIView.animate(withDuration: 0.15) {
+            self.label.alpha = dimmed ? 0 : 1
+            self.hint.alpha = dimmed ? 0 : 1
+            self.icon.alpha = dimmed ? 0 : 1
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         bg.frame = bounds.insetBy(dx: 3, dy: 5)

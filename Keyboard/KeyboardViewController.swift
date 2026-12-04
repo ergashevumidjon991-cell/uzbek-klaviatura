@@ -1,6 +1,7 @@
 import UIKit
+import AudioToolbox
 
-/// Tugma bosilganda tizim "chiq" ovozini chiqarishi uchun.
+/// Tugma bosilganda tizim "çiq" ovozini çiqariş uçun.
 final class ClickInputView: UIInputView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
 }
@@ -15,13 +16,26 @@ final class KeyboardViewController: UIInputViewController {
     private var lastShiftTap = Date.distantPast
     private var lastSpaceTap = Date.distantPast
     private var deleteTimer: Timer?
-    private var suppressNextTap = false
+    private var deleteCount = 0
 
     private var rows: [[KeyButton]] = []
     private let keyHeight: CGFloat = 54
-    private var heightConstraint: NSLayoutConstraint?
+    private let barHeight: CGFloat = 44
 
-    // MARK: - Tartib (yangi o'zbek alifbosi: 28 harf + tutuq belgisi)
+    private let bar = SuggestionBar()
+    private let popup = KeyPopup()
+    private let lexicon = Lexicon()
+    private var longPressActive = false
+
+    // Böşliq bilan kursor suriş
+    private var trackpadActive = false
+    private var trackpadLastX: CGFloat = 0
+    private var trackpadLastY: CGFloat = 0
+
+    private lazy var haptic = UIImpactFeedbackGenerator(style: .light)
+    private lazy var selectionHaptic = UISelectionFeedbackGenerator()
+
+    // MARK: - Tartib (yangi özbek alifbosi: 28 harf + tutuq belgisi)
 
     private func c(_ s: String, _ alt: String? = nil) -> KeyButton {
         KeyButton(kind: .char(s, alt: alt))
@@ -82,10 +96,17 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let h = view.heightAnchor.constraint(equalToConstant: keyHeight * 4 + 8)
+        let h = view.heightAnchor.constraint(equalToConstant: barHeight + keyHeight * 4 + 8)
         h.priority = UILayoutPriority(999)
         h.isActive = true
-        heightConstraint = h
+
+        bar.onTap = { [weak self] w in self?.applySuggestion(w) }
+        view.addSubview(bar)
+
+        DispatchQueue.global(qos: .userInitiated).async { [lexicon = self.lexicon] in
+            lexicon.loadCorpus()
+            DispatchQueue.main.async { [weak self] in self?.updateSuggestions() }
+        }
         rebuild()
     }
 
@@ -93,12 +114,19 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         updateAutoShift()
         rebuild()
+        updateSuggestions()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        lexicon.save()
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         updateAutoShift()
         refreshLabels()
+        updateSuggestions()
     }
 
     override func viewDidLayoutSubviews() {
@@ -106,7 +134,7 @@ final class KeyboardViewController: UIInputViewController {
         layoutKeys()
     }
 
-    // MARK: - Qurish va joylash
+    // MARK: - Quriş va joylaş
 
     private func rebuild() {
         rows.flatMap { $0 }.forEach { $0.removeFromSuperview() }
@@ -115,18 +143,20 @@ final class KeyboardViewController: UIInputViewController {
             view.addSubview(key)
             wire(key)
         }
+        if popup.superview == nil { view.addSubview(popup) } else { view.bringSubviewToFront(popup) }
         refreshLabels()
         view.setNeedsLayout()
     }
 
     private func layoutKeys() {
         let w = view.bounds.width
-        let side: CGFloat = 0
-        let unit = (w - side * 2) / 10
+        bar.frame = CGRect(x: 0, y: 0, width: w, height: barHeight)
+        popup.frame = view.bounds
+        let unit = w / 10
         for (r, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + $1.widthUnits }
-            var x = side + (10 - total) * unit / 2
-            let y = 4 + CGFloat(r) * keyHeight
+            var x = (10 - total) * unit / 2
+            let y = barHeight + 2 + CGFloat(r) * keyHeight
             for key in row {
                 let kw = key.widthUnits * unit
                 key.frame = CGRect(x: x, y: y, width: kw, height: keyHeight)
@@ -154,36 +184,95 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private var isDark: Bool { view.traitCollection.userInterfaceStyle == .dark }
+
+    // MARK: - Tebraniş va ovoz (Apple klaviaturasidagidek)
+
+    private func feedback(for kind: KeyKind) {
+        if hasFullAccess {
+            haptic.impactOccurred(intensity: 0.6)
+            haptic.prepare()
+            let sound: SystemSoundID
+            switch kind {
+            case .char, .space: sound = 1104
+            case .delete: sound = 1155
+            default: sound = 1156
+            }
+            AudioServicesPlaySystemSound(sound)
+        } else {
+            UIDevice.current.playInputClick()
+        }
+    }
+
     // MARK: - Hodisalar
 
     private func wire(_ key: KeyButton) {
         key.addTarget(self, action: #selector(keyDown(_:)), for: .touchDown)
         key.addTarget(self, action: #selector(keyUp(_:)), for: .touchUpInside)
         key.addTarget(self, action: #selector(keyCancel(_:)), for: [.touchUpOutside, .touchCancel])
-        if case .char(_, alt: .some) = key.kind {
-            let lp = UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:)))
+        switch key.kind {
+        case .char(_, alt: .some):
+            let lp = UILongPressGestureRecognizer(target: self, action: #selector(altPress(_:)))
             lp.minimumPressDuration = 0.4
+            lp.allowableMovement = 400
             key.addGestureRecognizer(lp)
-        }
-        if case .globe = key.kind {
+        case .space:
+            let lp = UILongPressGestureRecognizer(target: self, action: #selector(spaceTrackpad(_:)))
+            lp.minimumPressDuration = 0.35
+            lp.allowableMovement = 2000
+            key.addGestureRecognizer(lp)
+        case .globe:
             key.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        default:
+            break
         }
     }
 
+    private func popupText(for key: KeyButton) -> String? {
+        guard case let .char(s, _) = key.kind, s.count == 1 else { return nil }
+        return layer == .letters && (shifted || capsLock) ? s.uppercased() : s
+    }
+
     @objc private func keyDown(_ key: KeyButton) {
-        UIDevice.current.playInputClick()
+        feedback(for: key.kind)
+        if let t = popupText(for: key) {
+            popup.show(options: [t], key: key.convert(key.visibleRect, to: popup), dark: isDark)
+        }
         if key.kind == .delete {
-            textDocumentProxy.deleteBackward()
+            deleteBackwardOnce()
+            deleteCount = 0
             deleteTimer?.invalidate()
             deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
-                self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
-                    self?.textDocumentProxy.deleteBackward()
+                self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: true) { _ in
+                    self?.repeatDelete()
                 }
             }
         }
     }
 
+    /// Uzoq bosib turilsa, Apple kabi butun so'zlab öçiradi.
+    private func repeatDelete() {
+        deleteCount += 1
+        if deleteCount > 12 {
+            let before = textDocumentProxy.documentContextBeforeInput ?? ""
+            var n = 0
+            for ch in before.reversed() {
+                if ch.isLetter || ch.isNumber || ch == "'" { n += 1 } else { break }
+            }
+            if n == 0 { n = 1 }
+            for _ in 0..<n { textDocumentProxy.deleteBackward() }
+        } else {
+            textDocumentProxy.deleteBackward()
+        }
+        if hasFullAccess { AudioServicesPlaySystemSound(1155) }
+    }
+
+    private func deleteBackwardOnce() {
+        textDocumentProxy.deleteBackward()
+    }
+
     @objc private func keyCancel(_ key: KeyButton) {
+        if !longPressActive { popup.hide() }
         if key.kind == .delete { stopDelete() }
     }
 
@@ -192,15 +281,69 @@ final class KeyboardViewController: UIInputViewController {
         deleteTimer = nil
         updateAutoShift()
         refreshLabels()
+        updateSuggestions()
     }
 
-    @objc private func longPress(_ g: UILongPressGestureRecognizer) {
-        guard g.state == .began, let key = g.view as? KeyButton,
-              case let .char(_, alt: .some(alt)) = key.kind else { return }
-        insert(alt)
+    @objc private func altPress(_ g: UILongPressGestureRecognizer) {
+        guard let key = g.view as? KeyButton, case let .char(main, alt: .some(alt)) = key.kind else { return }
+        let upper = layer == .letters && (shifted || capsLock)
+        switch g.state {
+        case .began:
+            longPressActive = true
+            let opts = [main, alt].map { upper ? $0.uppercased() : $0 }
+            popup.show(options: opts, key: key.convert(key.visibleRect, to: popup), dark: isDark, selected: 1)
+            if hasFullAccess { selectionHaptic.selectionChanged() }
+        case .changed:
+            let before = popup.selected
+            popup.select(atX: g.location(in: popup).x)
+            if before != popup.selected, hasFullAccess { selectionHaptic.selectionChanged() }
+        case .ended:
+            if let s = popup.selectedOption { insert(s.lowercased()) }
+            popup.hide()
+            longPressActive = false
+        default:
+            popup.hide()
+            longPressActive = false
+        }
+    }
+
+    /// Böşliqni bosib turib çapga-öngga (va yuqoriga-pastga) surilsa — kursor siljiydi.
+    @objc private func spaceTrackpad(_ g: UILongPressGestureRecognizer) {
+        let p = g.location(in: view)
+        switch g.state {
+        case .began:
+            trackpadActive = true
+            trackpadLastX = p.x
+            trackpadLastY = p.y
+            rows.flatMap { $0 }.forEach { $0.setDimmed(true) }
+            if hasFullAccess { haptic.impactOccurred() }
+        case .changed:
+            let step: CGFloat = 9
+            let dx = p.x - trackpadLastX
+            if abs(dx) >= step {
+                let n = Int(dx / step)
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: n)
+                trackpadLastX += CGFloat(n) * step
+                if hasFullAccess { selectionHaptic.selectionChanged() }
+            }
+            // Vertikal: bir qatorga taxminan 30 belgi
+            let dy = p.y - trackpadLastY
+            if abs(dy) >= 28 {
+                let lines = Int(dy / 28)
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: lines * 30)
+                trackpadLastY += CGFloat(lines) * 28
+            }
+        default:
+            trackpadActive = false
+            rows.flatMap { $0 }.forEach { $0.setDimmed(false) }
+            updateAutoShift()
+            refreshLabels()
+            updateSuggestions()
+        }
     }
 
     @objc private func keyUp(_ key: KeyButton) {
+        popup.hide()
         switch key.kind {
         case let .char(s, _):
             insert(s)
@@ -215,6 +358,7 @@ final class KeyboardViewController: UIInputViewController {
             }
             lastShiftTap = now
             refreshLabels()
+            updateSuggestions()
         case .delete:
             stopDelete()
         case .toLetters:
@@ -226,6 +370,7 @@ final class KeyboardViewController: UIInputViewController {
         case .globe:
             break // handleInputModeList hal qiladi
         case .space:
+            learnCurrentWord()
             let now = Date()
             let before = textDocumentProxy.documentContextBeforeInput ?? ""
             if now.timeIntervalSince(lastSpaceTap) < 0.35, before.hasSuffix(" "),
@@ -240,6 +385,7 @@ final class KeyboardViewController: UIInputViewController {
             if layer != .letters { layer = .letters; rebuild() }
             afterInsert()
         case .returnKey:
+            learnCurrentWord()
             textDocumentProxy.insertText("\n")
             afterInsert()
         case .convert:
@@ -258,6 +404,7 @@ final class KeyboardViewController: UIInputViewController {
     private func afterInsert() {
         updateAutoShift()
         refreshLabels()
+        updateSuggestions()
     }
 
     private func updateAutoShift() {
@@ -278,7 +425,65 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// Kursordan oldingi matnni (eski lotin / kirill) yangi alifboga o'giradi.
+    // MARK: - So'z takliflari
+
+    private static func isWordChar(_ ch: Character) -> Bool { ch.isLetter || ch == "'" }
+
+    /// Kursordan oldingi (yozilayotgan) so'z va undan oldingi so'z.
+    private func wordsBeforeCursor() -> (current: String, previous: String?) {
+        let before = Array(textDocumentProxy.documentContextBeforeInput ?? "")
+        var i = before.count
+        while i > 0, Self.isWordChar(before[i - 1]) { i -= 1 }
+        let current = String(before[i...])
+        var j = i
+        while j > 0, before[j - 1] == " " { j -= 1 }
+        // Gap tugagan bölsa, oldingi so'z hisobga olinmaydi
+        if j > 0, ".!?\n".contains(before[j - 1]) { return (current, nil) }
+        var k = j
+        while k > 0, Self.isWordChar(before[k - 1]) { k -= 1 }
+        let prev = k < j ? String(before[k..<j]) : nil
+        return (current, prev)
+    }
+
+    private func casing(_ w: String, like typed: String) -> String {
+        if capsLock || (typed.count > 1 && typed == typed.uppercased() && typed != typed.lowercased()) {
+            return w.uppercased()
+        }
+        if let f = typed.first, f.isUppercase { return w.prefix(1).uppercased() + w.dropFirst() }
+        if typed.isEmpty && shifted { return w.prefix(1).uppercased() + w.dropFirst() }
+        return w
+    }
+
+    private func updateSuggestions() {
+        let (cur, prev) = wordsBeforeCursor()
+        let s = lexicon.suggestions(prefix: cur, previous: prev, limit: cur.isEmpty ? 3 : 2)
+            .map { casing($0, like: cur) }
+        if cur.isEmpty {
+            // Keyingi so'z başorati: eng yaxşisi örtada
+            let items: [String?] = [s.count > 1 ? s[1] : nil, s.first, s.count > 2 ? s[2] : nil]
+            bar.set(items)
+        } else {
+            // Çapda yozilgan so'z, örtada eng yaxşi taklif
+            bar.set([cur, s.first, s.count > 1 ? s[1] : nil], quoted: 0)
+        }
+    }
+
+    private func applySuggestion(_ word: String) {
+        feedback(for: .char("", alt: nil))
+        let (cur, prev) = wordsBeforeCursor()
+        for _ in 0..<cur.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(word + " ")
+        lexicon.learn(word, previous: prev)
+        if shifted && !capsLock { shifted = false }
+        afterInsert()
+    }
+
+    private func learnCurrentWord() {
+        let (cur, prev) = wordsBeforeCursor()
+        if !cur.isEmpty { lexicon.learn(cur, previous: prev) }
+    }
+
+    /// Kursordan oldingi matnni (eski lotin / kirill) yangi alifboga ögiradi.
     private func convertBeforeCursor() {
         guard let before = textDocumentProxy.documentContextBeforeInput, !before.isEmpty else { return }
         let converted = Converter.toNew(before)

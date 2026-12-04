@@ -15,6 +15,7 @@ struct ContentView: View {
         "Umumiy → Klaviatura → Klaviaturalar",
         "«Yangi klaviatura qöşiş…» ni bosing",
         "Röyxatdan «O'zbekcha 2026» ni tanlang",
+        "Tebraniş va ovoz uçun: «O'zbekcha 2026» ni bosib, «Töliq ruxsat» (Полный доступ) ni yoqing",
         "Istalgan joyda 🌐 tugmasini bosib turib, «O'zbekcha 2026» ga ötkazing",
     ]
 
@@ -53,7 +54,7 @@ struct ContentView: View {
                 }
 
                 Section(header: Text("Sinab köring"),
-                        footer: Text("Ö⇄ tugmasi kursordan oldingi eski lotin (o', g', sh, ch) yoki kirill matnni yangi alifboga ögiradi. Ç tugmasini bosib tursangiz — C, V ni bosib tursangiz — W.")) {
+                        footer: Text("Ö⇄ tugmasi kursordan oldingi eski lotin (o', g', sh, ch) yoki kirill matnni yangi alifboga ögiradi. Ç tugmasini bosib tursangiz — C, V ni bosib tursangiz — W. Böşliqni bosib turib sursangiz — kursor siljiydi. Tepadagi takliflar siz yozgan so'zlardan örganib boradi.")) {
                     TextEditor(text: $test)
                         .frame(minHeight: 120)
                 }
