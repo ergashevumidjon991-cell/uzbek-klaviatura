@@ -21,6 +21,7 @@ final class KeyboardViewController: UIInputViewController {
     private var rows: [[KeyButton]] = []
     private let keyHeight: CGFloat = 54
     private let barHeight: CGFloat = 44
+    private var heightConstraint: NSLayoutConstraint?
 
     private let bar = SuggestionBar()
     private let popup = KeyPopup()
@@ -96,9 +97,9 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let h = view.heightAnchor.constraint(equalToConstant: barHeight + keyHeight * 4 + 8)
-        h.priority = UILayoutPriority(999)
-        h.isActive = true
+        heightConstraint = view.heightAnchor.constraint(equalToConstant: barHeight + keyHeight * 4 + 8)
+        heightConstraint?.priority = UILayoutPriority(999)
+        heightConstraint?.isActive = true
 
         bar.onTap = { [weak self] w in self?.applySuggestion(w) }
         view.addSubview(bar)
@@ -112,6 +113,9 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // Balandlik cheklovini ko'rinishdan oldin qayta qo'yamiz — ba'zi iOS versiyalari viewDidLoad'dagisini e'tiborsiz qoldiradi
+        heightConstraint?.isActive = false
+        heightConstraint?.isActive = true
         updateAutoShift()
         rebuild()
         updateSuggestions()
@@ -153,13 +157,16 @@ final class KeyboardViewController: UIInputViewController {
         bar.frame = CGRect(x: 0, y: 0, width: w, height: barHeight)
         popup.frame = view.bounds
         let unit = w / 10
+        // iPhone bergan haqiqiy balandlikka sig'diramiz (pastki qator kesilmasin)
+        let available = view.bounds.height - barHeight - 4
+        let rowH = available > 100 ? min(keyHeight, available / CGFloat(max(rows.count, 1))) : keyHeight
         for (r, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + $1.widthUnits }
             var x = (10 - total) * unit / 2
-            let y = barHeight + 2 + CGFloat(r) * keyHeight
+            let y = barHeight + 2 + CGFloat(r) * rowH
             for key in row {
                 let kw = key.widthUnits * unit
-                key.frame = CGRect(x: x, y: y, width: kw, height: keyHeight)
+                key.frame = CGRect(x: x, y: y, width: kw, height: rowH)
                 x += kw
             }
         }
