@@ -197,18 +197,19 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func layoutKeys() {
-        body.frame = view.bounds.insetBy(dx: inset, dy: inset)
+        // Tepada iOS 26 özi ~17pt joy qoldiradi — biz qöşimça joy qoldirmaymiz
+        body.frame = CGRect(x: inset, y: 0, width: view.bounds.width - inset * 2, height: view.bounds.height - inset)
         let w = view.bounds.width - inset * 2
-        bar.frame = CGRect(x: inset, y: inset, width: w, height: barHeight - inset)
+        bar.frame = CGRect(x: inset, y: 0, width: w, height: barHeight - 2)
         popup.frame = view.bounds
         let unit = (w - 6) / 10
         // iPhone bergan haqiqiy balandlikka sig'diramiz (pastki qator kesilmasin)
-        let available = view.bounds.height - barHeight - inset * 2 - 2
+        let available = view.bounds.height - barHeight - inset - 4
         let rowH = available > 100 ? min(keyHeight, available / CGFloat(max(rows.count, 1))) : keyHeight
         for (r, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + $1.widthUnits }
             var x = inset + 3 + (10 - total) * unit / 2
-            let y = barHeight + 2 + CGFloat(r) * rowH
+            let y = barHeight + CGFloat(r) * rowH
             for key in row {
                 let kw = key.widthUnits * unit
                 // frame emas, bounds+center: aylaniş animatsiyasi paytida ham xavfsiz
